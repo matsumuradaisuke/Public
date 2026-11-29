@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ティア当てゲーム</title>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+:root{--bg:#f4f1ea;--fg:#1d2a22;--card:#fff;--muted:#6b7a70;--accent:#d9822b;--line:#d8d3c6;--hit:#bfe8c4}
+@media (prefers-color-scheme:dark){:root{--bg:#15191a;--fg:#e8ece9;--card:#20272a;--muted:#93a39a;--accent:#e59a45;--line:#34403a;--hit:#2c6b3a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;display:flex;justify-content:center;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+main{width:100%;max-width:560px;padding:16px}
+h1{font-size:20px;margin:4px 0 12px;text-align:center}
+.card{background:var(--card);border-radius:12px;padding:14px;margin-bottom:12px;font-size:14px;line-height:1.6}
+.hide{display:none}
+input,textarea{width:100%;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font-size:16px;margin:4px 0}
+textarea{height:100px;font-size:14px}
+button.t{padding:11px 14px;border-radius:10px;border:0;background:var(--bg);color:var(--fg);font-size:14px;cursor:pointer}
+button.p{background:var(--accent);color:#fff;font-weight:700}
+button.w{width:100%;margin-top:8px}
+button:disabled{opacity:.4;cursor:default}
+.err{color:#c0392b;margin-top:6px}
+.sc{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.pc{background:var(--card);border-radius:20px;padding:5px 12px;font-size:13px;border:2px solid transparent}
+.pc.par{border-color:var(--accent)}.pc.off{opacity:.45}
+.q{font-size:17px;font-weight:700;margin-bottom:6px}
+.slots{display:flex;flex-direction:column;gap:6px;margin:10px 0}
+.slot{display:flex;align-items:center;gap:10px;min-height:46px;border:2px dashed var(--line);border-radius:10px;padding:4px 10px;font-size:16px}
+.slot.f{border-style:solid;cursor:pointer;background:var(--bg)}
+.tb{display:inline-flex;width:30px;height:30px;border-radius:6px;align-items:center;justify-content:center;color:#fff;font-weight:800;flex:none}
+.pool{display:flex;flex-wrap:wrap;gap:8px}
+.chip{padding:10px 14px;border-radius:10px;border:2px solid var(--accent);background:var(--card);color:var(--fg);font-size:16px;cursor:pointer}
+.big{font-size:30px;font-weight:800;letter-spacing:4px;text-align:center}
+.sm{font-size:12px;color:var(--muted)}
+.ov{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{border:1px solid var(--line);padding:6px 4px;text-align:center;min-width:64px}
+td.hit{background:var(--hit);font-weight:700}
+</style>
+</head>
+<body>
+<main>
+<h1>ティア当てゲーム</h1>
+
+<div id="home" class="card">
+ <div>名前</div>
+ <input id="nm" maxlength="10" placeholder="あなたの名前">
+ <button class="t p w" id="mk">部屋を作る（ホスト）</button>
+ <hr style="border:0;border-top:1px solid var(--line);margin:14px 0">
+ <div>招待コードで参加</div>
+ <input id="jc" placeholder="招待コード（例: k3x9m）" autocapitalize="off">
+ <button class="t p w" id="jn">参加する</button>
+ <div id="err" class="err"></div>
+</div>
+
+<details id="cust" class="card hide">
+ <summary>自分でお題を追加する（ホストのみ・任意）</summary>
+ <input id="ct" maxlength="20" placeholder="テーマ（例: 好きなお菓子）">
+ <textarea id="ci" placeholder="候補を1行に1つ（5個以上）"></textarea>
+ <button class="t p w" id="ca">追加</button>
+ <div id="cm" class="sm"></div>
+</details>
+
+<div id="game" class="hide"></div>
+</main>
+<script>
+(function(){
+var TIER=["S","A","B","C","D"],TC=["#e5534b","#e8903a","#c9a722","#4f9f5a","#4a8fd9"];
+var THEMES=[
+["好きな食べ物","カレー,ラーメン,寿司,焼肉,ハンバーグ,ピザ,唐揚げ,パスタ,餃子,天ぷら"],
+["休日にしたいこと","寝る,旅行,ゲーム,映画,買い物,カフェ,スポーツ,読書,料理,飲み会"],
+["好きな動物","犬,猫,うさぎ,ペンギン,パンダ,ライオン,イルカ,ハムスター,キリン,カピバラ"],
+["好きなイベント","お正月,バレンタイン,お花見,夏祭り,花火大会,ハロウィン,クリスマス,運動会,紅葉狩り,大晦日"],
+["好きだった学校の科目","国語,数学,理科,社会,英語,体育,音楽,美術,家庭科,休み時間"],
+["好きなコンビニ商品","おにぎり,からあげ,肉まん,アイス,サンドイッチ,スイーツ,カップ麺,コーヒー,チョコ,ホットスナック"],
+["住んでみたい場所","北海道,沖縄,東京,京都,大阪,海外,山奥,海沿い,離島,タワマン"],
+["欲しい超能力","空を飛ぶ,瞬間移動,透明化,時間停止,心を読む,怪力,未来予知,不老不死,動物と話す,お金が増える"],
+["旅行に絶対持っていくもの","スマホ,財布,充電器,カメラ,お菓子,本,イヤホン,地図,着替え,常備薬"],
+["好きな飲み物","水,お茶,コーヒー,ジュース,炭酸,ビール,牛乳,紅茶,スムージー,ココア"]
+].map(function(t){return[t[0],t[1].split(",")]});
+
+function $(i){return document.getElementById(i)}
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function shuf(a){a=a.slice();for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)),t=a[i];a[i]=a[j];a[j]=t}return a}
+var isHost=false,peer=null,hostConn=null,G=null,V=null,pick=[],pickKey="",myName="",code="";
+
+function err(m){$("err").textContent=m||""}
+
+/* ===== ホスト側ロジック ===== */
+function newG(){return{phase:"lobby",players:[],seq:0,round:0,parentId:null,done:[],theme:null,parentOrder:null,guesses:{},reveal:null,deck:[],custom:[],code:code}}
+function viewFor(id){
+ return{phase:G.phase,round:G.round,parentId:G.parentId,theme:G.theme,me:id,code:G.code,
+  players:G.players.map(function(p){return{id:p.id,name:p.name,score:p.score,on:p.on}}),
+  sub:Object.keys(G.guesses).concat(G.parentOrder?[G.parentId]:[]),
+  mine:id===G.parentId?G.parentOrder:(G.guesses[id]||null),
+  reveal:G.phase==="reveal"?G.reveal:null};
+}
+function bcast(){
+ G.players.forEach(function(p){if(p.conn&&p.conn.open)p.conn.send({t:"state",s:viewFor(p.id)})});
+ V=viewFor("host");render();
+}
+function okOrder(o){return Array.isArray(o)&&o.length===5&&[0,1,2,3,4].every(function(i){return o.indexOf(i)>=0})}
+function nextRound(){
+ var on=G.players.filter(function(p){return p.on});
+ var cand=on.filter(function(p){return G.done.indexOf(p.id)<0});
+ if(!cand.length){G.done=[];cand=on}
+ var par=cand[Math.floor(Math.random()*cand.length)];
+ G.done.push(par.id);G.parentId=par.id;G.round++;
+ var all=THEMES.concat(G.custom);
+ if(!G.deck.length)G.deck=shuf(all.map(function(_,i){return i}));
+ var t=all[G.deck.pop()];
+ G.theme={q:t[0],items:shuf(t[1]).slice(0,5)};
+ G.parentOrder=null;G.guesses={};G.reveal=null;G.phase="parent";
+}
+function checkReveal(){
+ if(G.phase!=="guess")return;
+ var waiting=G.players.filter(function(p){return p.id!==G.parentId&&p.on&&!G.guesses[p.id]});
+ if(waiting.length||!Object.keys(G.guesses).length)return;
+ var rows=G.players.filter(function(p){return G.guesses[p.id]}).map(function(p){
+  var o=G.guesses[p.id],m=0;
+  for(var r=0;r<5;r++)if(o[r]===G.parentOrder[r])m++;
+  var g=m+(m===5?3:0);p.score+=g;
+  return{id:p.id,name:p.name,order:o,match:m,gain:g};
+ });
+ G.reveal={parentOrder:G.parentOrder,rows:rows};G.phase="reveal";
+}
+function submit(pid,o){
+ if(!okOrder(o))return;
+ if(G.phase==="parent"&&pid===G.parentId){G.parentOrder=o;G.phase="guess";checkReveal()}
+ else if(G.phase==="guess"&&pid!==G.parentId&&!G.guesses[pid]){G.guesses[pid]=o;checkReveal()}
+ bcast();
+}
+function onMsg(conn,m){
+ if(!m||typeof m!=="object")return;
+ if(m.t==="join"){
+  var nm=String(m.name||"").trim().slice(0,10)||"名無し",p;
+  var re=G.players.filter(function(x){return !x.on&&x.name===nm})[0];
+  if(G.phase==="lobby"){
+   if(G.players.length>=6){conn.send({t:"rej",m:"満員です（最大6人）"});return}
+   var base=nm,k=2;while(G.players.some(function(x){return x.name===nm}))nm=base+(k++);
+   p={id:"p"+(++G.seq),name:nm,score:0,on:true,conn:conn};G.players.push(p);
+  }else if(re){p=re;p.conn=conn;p.on=true}
+  else{conn.send({t:"rej",m:"ゲームは開始済みです"});return}
+  conn.pk=p.id;bcast();return;
+ }
+ if(!conn.pk)return;
+ if(m.t==="submit")submit(conn.pk,m.order);
+}
+function onClose(conn){
+ var p=G.players.filter(function(x){return x.id===conn.pk})[0];
+ if(!p||p.conn!==conn)return;
+ p.on=false;
+ if(G.phase==="lobby")G.players=G.players.filter(function(x){return x!==p});
+ else if(G.phase==="parent"&&G.parentId===p.id){
+  if(G.players.filter(function(x){return x.on}).length>=2)nextRound();
+ }else checkReveal();
+ bcast();
+}
+
+/* ===== 接続 ===== */
+function rndCode(){var s="",a="abcdefghijkmnpqrstuvwxyz23456789";for(var i=0;i<5;i++)s+=a[Math.floor(Math.random()*a.length)];return s}
+function getName(){
+ myName=$("nm").value.trim().slice(0,10);
+ if(!myName){err("名前を入力してください");return false}
+ if(typeof Peer==="undefined"){err("通信ライブラリを読み込めませんでした。ネット接続を確認してください。");return false}
+ err();return true;
+}
+function createRoom(){
+ isHost=true;code=rndCode();G=newG();
+ peer=new Peer("tier-"+code);
+ peer.on("open",function(){
+  G.players.push({id:"host",name:myName,score:0,on:true,conn:null});bcast();
+ });
+ peer.on("connection",function(conn){
+  conn.on("data",function(m){onMsg(conn,m)});
+  conn.on("close",function(){onClose(conn)});
+ });
+ peer.on("error",function(e){
+  if(e.type==="unavailable-id"){peer.destroy();createRoom()}
+  else{V=null;render();err("接続エラー: "+e.type)}
+ });
+}
+function joinRoom(){
+ code=$("jc").value.trim().toLowerCase().replace(/[^a-z0-9]/g,"");
+ if(!code){err("招待コードを入力してください");return}
+ isHost=false;err("接続中…");
+ peer=new Peer();
+ var to=setTimeout(function(){if(!V)err("接続できませんでした。コードとネット接続を確認してください。")},15000);
+ peer.on("open",function(){
+  hostConn=peer.connect("tier-"+code,{reliable:true});
+  hostConn.on("open",function(){hostConn.send({t:"join",name:myName})});
+  hostConn.on("data",function(m){
+   if(m.t==="state"){clearTimeout(to);err();V=m.s;render()}
+   else if(m.t==="rej"){err(m.m);hostConn.close()}
+  });
+  hostConn.on("close",function(){if(V){V=null;render();err("ホストとの接続が切れました")}});
+ });
+ peer.on("error",function(e){err(e.type==="peer-unavailable"?"その部屋は見つかりません":"接続エラー: "+e.type)});
+}
+function sendOrder(o){if(isHost)submit("host",o);else if(hostConn&&hostConn.open)hostConn.send({t:"submit",order:o})}
+
+/* ===== 画面 ===== */
+function name(id){var p=V.players.filter(function(x){return x.id===id})[0];return p?p.name:"?"}
+function rankUI(){
+ var h='<div class="slots">';
+ for(var r=0;r<5;r++){var i=pick[r];
+  h+='<div class="slot'+(i!==undefined?" f":"")+'" data-a="rm" data-r="'+r+'"><span class="tb" style="background:'+TC[r]+'">'+TIER[r]+'</span><span>'+(i!==undefined?esc(V.theme.items[i]):"")+'</span></div>';
+ }
+ h+='</div><div class="pool">';
+ V.theme.items.forEach(function(t,i){if(pick.indexOf(i)<0)h+='<button class="chip" data-a="pk" data-i="'+i+'">'+esc(t)+'</button>'});
+ return h+'</div><button class="t p w" data-a="ok"'+(pick.length<5?" disabled":"")+'>決定</button>';
+}
+function orderList(o){
+ return '<div class="slots">'+o.map(function(i,r){return '<div class="slot f"><span class="tb" style="background:'+TC[r]+'">'+TIER[r]+'</span><span>'+esc(V.theme.items[i])+'</span></div>'}).join("")+'</div>';
+}
+function render(){
+ $("home").classList.toggle("hide",!!V);
+ $("game").classList.toggle("hide",!V);
+ $("cust").classList.toggle("hide",!(V&&isHost&&V.phase==="lobby"));
+ if(!V)return;
+ var key=V.round+":"+V.phase;if(key!==pickKey){pick=[];pickKey=key}
+ var me=V.me,par=V.parentId,h='<div class="sc">';
+ V.players.forEach(function(p){
+  var done=V.phase==="guess"&&V.sub.indexOf(p.id)>=0&&p.id!==par;
+  h+='<div class="pc'+(p.id===par&&V.phase!=="lobby"?" par":"")+(p.on?"":" off")+'">'+(p.id===par&&V.phase!=="lobby"?"👑 ":"")+esc(p.name)+(p.id===me?"（あなた）":"")+' '+p.score+'点'+(done?" ✅":"")+'</div>';
+ });
+ h+='</div>';
+ if(V.phase==="lobby"){
+  var url=location.href.split("#")[0]+"#"+V.code;
+  h+='<div class="card"><div class="sm">招待コード</div><div class="big">'+esc(V.code)+'</div>';
+  if(isHost)h+='<button class="t w" data-a="cp">招待URLをコピー</button><div class="sm" style="margin-top:6px;word-break:break-all">'+esc(url)+'</div>';
+  h+='</div><div class="card">参加者 '+V.players.length+' / 6人（2〜6人で開始できます）';
+  h+=isHost?'<button class="t p w" data-a="st"'+(V.players.length<2?" disabled":"")+'>ゲーム開始</button>':'<div class="sm">ホストが開始するのを待っています…</div>';
+  h+='</div>';
+ }else{
+  h+='<div class="card"><div class="sm">ラウンド '+V.round+'　親: '+esc(name(par))+'</div><div class="q">お題：'+esc(V.theme.q)+'</div>';
+  if(V.phase==="parent"){
+   if(me===par)h+='<div>あなたが親です。<b>自分の中の優先順位</b>で、上から順にタップして並べよう（S＝1位）</div>'+rankUI();
+   else h+='<div>親の「'+esc(name(par))+'」が並べています…</div>';
+  }else if(V.phase==="guess"){
+   if(me===par)h+='<div>みんなの予想を待っています…</div>'+orderList(V.mine);
+   else if(V.mine)h+='<div>送信しました。他の人を待っています…</div>'+orderList(V.mine);
+   else h+='<div>親「'+esc(name(par))+'」はどう並べた？ 予想してタップしよう（S＝1位）</div>'+rankUI();
+  }else{
+   var R=V.reveal,rows=R.rows;
+   h+='<div class="ov"><table><tr><th></th><th>👑'+esc(name(par))+'</th>'+rows.map(function(x){return'<th>'+esc(x.name)+'</th>'}).join("")+'</tr>';
+   for(var r=0;r<5;r++){
+    h+='<tr><td><span class="tb" style="background:'+TC[r]+'">'+TIER[r]+'</span></td><td><b>'+esc(V.theme.items[R.parentOrder[r]])+'</b></td>';
+    rows.forEach(function(x){h+='<td class="'+(x.order[r]===R.parentOrder[r]?"hit":"")+'">'+esc(V.theme.items[x.order[r]])+'</td>'});
+    h+='</tr>';
+   }
+   h+='<tr><td>得点</td><td>-</td>'+rows.map(function(x){return'<td>'+x.match+'/5 <b>+'+x.gain+'</b>'+(x.match===5?" 🎉":"")+'</td>'}).join("")+'</tr></table></div>';
+   var rk=V.players.slice().sort(function(a,b){return b.score-a.score});
+   h+='<div class="sm" style="margin-top:8px">現在の順位: '+rk.map(function(p){return esc(p.name)+" "+p.score+"点"}).join(" ＞ ")+'</div>';
+   h+=isHost?'<button class="t p w" data-a="nx">次のラウンドへ（親をランダムで決定）</button>':'<div class="sm" style="margin-top:8px">ホストが次へ進めます…</div>';
+  }
+  h+='</div><div class="sm">得点: 位置が合った数＋全問正解ボーナス3点（親は出題役で得点なし）</div>';
+ }
+ $("game").innerHTML=h;
+}
+
+/* ===== 操作 ===== */
+$("game").addEventListener("click",function(e){
+ var b=e.target.closest("[data-a]");if(!b||!V)return;
+ var a=b.dataset.a;
+ if(a==="pk"){if(pick.length<5)pick.push(+b.dataset.i);render()}
+ else if(a==="rm"){pick.splice(+b.dataset.r,1);render()}
+ else if(a==="ok"&&pick.length===5){var o=pick.slice();pick=[];sendOrder(o)}
+ else if(a==="st"&&isHost&&G.players.length>=2){nextRound();bcast()}
+ else if(a==="nx"&&isHost){nextRound();bcast()}
+ else if(a==="cp"){
+  var u=location.href.split("#")[0]+"#"+V.code;
+  try{navigator.clipboard.writeText(u).then(function(){b.textContent="コピーしました ✓"},function(){prompt("このURLを送ってください",u)})}catch(x){prompt("このURLを送ってください",u)}
+ }
+});
+$("mk").addEventListener("click",function(){if(getName())createRoom()});
+$("jn").addEventListener("click",function(){if(getName())joinRoom()});
+$("ca").addEventListener("click",function(){
+ var items=[],seen={};
+ $("ci").value.split("\n").forEach(function(s){s=s.trim().slice(0,12);if(s&&!seen[s]){seen[s]=1;items.push(s)}});
+ if(items.length<5){$("cm").textContent="候補は5個以上必要です";return}
+ G.custom.push([$("ct").value.trim().slice(0,20)||"自作お題",items]);
+ $("cm").textContent="追加しました（次のラウンドから出題候補に入ります）。追加数: "+G.custom.length;
+ $("ct").value="";$("ci").value="";
+});
+var h=(location.hash||"").replace("#","");if(h)$("jc").value=h;
+})();
+</script>
+</body>
+</html>
